@@ -9,7 +9,7 @@ PosturePal uses your webcam to capture frame-by-frame images and stream video us
 - **Next.js frontend** with React and Tailwind CSS
 - **LiveKit integration** for real-time video streaming
 - **Frame capture and upload** to backend
-- **Local storage** of captured frames
+- **Local storage** of the latest captured frame of each session
 - **API routes** for token generation, room creation, and frame upload
 
 ---
@@ -45,6 +45,18 @@ Only NEXT_PUBLIC_LIVEKIT_URL is exposed to the client.
 
 ## ▶️ Run Development Server
 npm run dev
+
+## 🧍 Run the Posture Services
+Without these there are no posture readings or alerts. Create the environment once, then start each service in its own terminal:
+
+cd posture_detector/api
+conda env create -f minimal_env.yaml
+conda activate posture_env
+python get_metrics.py   # readings, port 5500
+python app.py           # log and charts, port 3500
+python ai_feedback.py   # spoken advice, port 5001
+
+The first reading downloads the models and can take a few minutes.
 
 ## 🔗 API Routes Summary
 GET /api/token → Generate LiveKit token
