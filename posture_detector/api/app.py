@@ -5,7 +5,7 @@ import ast
 from flask import Flask, render_template, request, jsonify
 from flask_socketio import SocketIO
 from flask_cors import CORS
-import os, re, time, threading, json, logging
+import os, re, time, threading, json, logging, urllib.parse
 from datetime import datetime
 from pathlib import Path
 
@@ -267,4 +267,4 @@ threading.Thread(target=watch_logs, daemon=True).start()
 
 if __name__ == "__main__":
     print("✅ Server starting with Eventlet on http://localhost:3500")
-    socketio.run(app, host="0.0.0.0", port=3500, debug=True, use_reloader=False)
+    socketio.run(app, host="127.0.0.1", port=3500)

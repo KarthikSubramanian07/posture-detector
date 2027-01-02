@@ -121,4 +121,4 @@ def health_check():
 
 if __name__ == '__main__':
     print("Starting AI Feedback Service on http://localhost:5001")
-    app.run(port=5001, debug=True)
+    app.run(port=5001)
