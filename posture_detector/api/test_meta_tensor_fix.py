@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, '.')
 
 # Import get_depth which has all the patches
-from get_depth import get_feature
+from get_depth import get_features, load_latest_frame
 
 print("\n" + "="*60)
 print("Testing meta tensor fix...")
@@ -13,9 +13,9 @@ print("="*60 + "\n")
 
 # Try to load the model (this is where the error occurs)
 try:
-    result = get_feature(1, 1)
+    result = get_features(load_latest_frame(), [1])
     print("\n✅ SUCCESS! Model loaded without meta tensor errors")
-    print(f"Result: {result}")
+    print(f"Pixels found: {result[0].sum()}")
 except NotImplementedError as e:
     if "meta tensor" in str(e).lower():
         print("\n❌ FAILED! Meta tensor error still occurring:")

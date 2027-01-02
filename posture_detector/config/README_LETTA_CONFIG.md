@@ -148,7 +148,7 @@ python ai_feedback.py
 # Test with sample data
 curl -X POST http://localhost:5001/api/ai_feedback \
   -H "Content-Type: application/json" \
-  -d '{"torsion_angle": 22.5, "depth_diff": 0.18}'
+  -d '{"posture": 0, "chest_roll": 12.0, "eye_strain": 6.2}'
 ```
 
 ## Workflow

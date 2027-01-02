@@ -55,7 +55,7 @@ This script will:
 **Terminal 1 - Metrics API (already running):**
 ```bash
 python get_metrics.py
-# Runs on http://localhost:5000
+# Runs on http://localhost:5500
 ```
 
 **Terminal 2 - AI Feedback API:**
@@ -73,14 +73,14 @@ curl http://localhost:5001/api/ai_feedback/health
 # Test feedback generation
 curl -X POST http://localhost:5001/api/ai_feedback \
   -H "Content-Type: application/json" \
-  -d "{\"torsion_angle\": 22.5, \"depth_diff\": 0.18}"
+  -d "{\"posture\": 0, \"chest_roll\": 12.0, \"eye_strain\": 6.2}"
 ```
 
 Expected response:
 ```json
 {
   "success": true,
-  "feedback": "Your torso is rotated 22° - straighten up to face your screen. You're also leaning forward - pull your head back.",
+  "feedback": "Your torso is turned to one side - straighten up to face your screen. You're also very close to it - sit back a little.",
   "using_ai": true
 }
 ```
@@ -91,7 +91,7 @@ Expected response:
 
 ```javascript
 // 1. Get posture metrics
-const metrics = await fetch('http://127.0.0.1:5000/api/get_metrics?id=1');
+const metrics = await fetch('http://127.0.0.1:5500/api/get_metrics?id=1');
 const data = await metrics.json();
 
 // 2. Get AI feedback
@@ -105,7 +105,7 @@ const result = await response.json();
 
 // 3. Show feedback to user
 console.log(result.feedback);
-// "Your torso is rotated 22° - straighten up to face your screen..."
+// "Your torso is turned to one side - straighten up to face your screen..."
 ```
 
 ## Troubleshooting

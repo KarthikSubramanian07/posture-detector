@@ -10,6 +10,7 @@ from flask_cors import CORS
 import os
 import json
 from pathlib import Path
+from posture_rules import build_prompt, fallback_feedback
 
 app = Flask(__name__)
 CORS(app)
@@ -45,29 +46,15 @@ if openai_available:
 def generate_posture_feedback_openai(metrics):
     """Generate feedback using OpenAI API directly."""
     if not openai_client:
-        return generate_fallback_feedback(metrics)
+        return fallback_feedback(metrics)
 
     try:
-        confidence = metrics.get('confidence', 0.75)
-
-        # Create prompt
-        user_message = f"""Analyze these posture metrics and provide brief feedback (2-3 sentences):
-
-Metrics:
-- Torsion angle: {metrics.get('torsion_angle', 0):.1f}° (ideal: 0-10°)
-- Forward lean: {metrics.get('depth_diff', 0):.3f} (ideal: < 0.10)
-- Head tilt: {metrics.get('face_angle', 0):.1f}° (ideal: -5° to 5°)
-- Face rotation: {metrics.get('face_yaw_angle', 0):.1f}° (ideal: -15° to 15°)
-- Confidence: {confidence:.2f}
-
-Adjust urgency based on confidence (higher = more direct)."""
-
         # Call OpenAI
         response = openai_client.chat.completions.create(
             model="gpt-3.5-turbo",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_message}
+                {"role": "user", "content": build_prompt(metrics)}
             ],
             max_tokens=150,
             temperature=0.7
@@ -78,29 +65,7 @@ Adjust urgency based on confidence (higher = more direct)."""
 
     except Exception as e:
         print(f"[ERROR] OpenAI failed: {e}")
-        return generate_fallback_feedback(metrics)
-
-
-def generate_fallback_feedback(metrics):
-    """Rule-based feedback when AI unavailable."""
-    torsion = metrics.get('torsion_angle', 0)
-    depth_diff = metrics.get('depth_diff', 0)
-
-    tips = []
-    if torsion > 25:
-        tips.append(f"Your body is twisted {torsion:.0f}°. Straighten your torso NOW.")
-    elif torsion > 15:
-        tips.append(f"Your torso is rotated {torsion:.0f}°. Try straightening up.")
-
-    if depth_diff > 0.18:
-        tips.append("You're leaning far forward. Pull your head back.")
-    elif depth_diff > 0.12:
-        tips.append("You're leaning forward. Align your head with your spine.")
-
-    if not tips:
-        return "Great posture! Keep it up."
-
-    return " ".join(tips[:2])
+        return fallback_feedback(metrics)
 
 
 @app.route("/api/ai_feedback", methods=["POST"])
@@ -138,4 +103,4 @@ def health_check():
 
 if __name__ == '__main__':
     print("Starting AI Feedback Service (OpenAI Direct) on http://localhost:5001")
-    app.run(port=5001, debug=True)
+    app.run(port=5001)

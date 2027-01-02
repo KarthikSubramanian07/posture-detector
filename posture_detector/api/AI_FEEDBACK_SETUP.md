@@ -102,11 +102,11 @@ Response:
 **Request:**
 ```json
 {
-  "torsion_angle": 22.5,
-  "depth_diff": 0.18,
-  "face_angle": -12.3,
-  "face_yaw_angle": -8.2,
-  "chest_angle": 8.5
+  "posture": 0,
+  "eye_strain": 6.2,
+  "neck_strain": 1.5,
+  "chest_roll": 12.0,
+  "chest_pitch": 3.1
 }
 ```
 
@@ -114,7 +114,7 @@ Response:
 ```json
 {
   "success": true,
-  "feedback": "Your body is rotated 22° - straighten your torso to face the screen. You're also leaning forward quite a bit - pull your head back to align with your spine.",
+  "feedback": "Your torso is turned to one side - straighten up to face your screen. You're also very close to it - sit back a little.",
   "metrics": {...},
   "using_ai": true
 }
@@ -137,7 +137,7 @@ async function getPostureFeedback(metrics) {
 }
 
 // Usage
-const metrics = await fetch('http://127.0.0.1:5000/api/get_metrics?id=1');
+const metrics = await fetch('http://127.0.0.1:5500/api/get_metrics?id=1');
 const metricsData = await metrics.json();
 const feedback = await getPostureFeedback(metricsData);
 console.log(feedback);
@@ -178,7 +178,7 @@ const PostureFeedback = ({ frameNumber }) => {
   useEffect(() => {
     const getFeedback = async () => {
       // Get metrics from your existing API
-      const metrics = await fetch(`http://127.0.0.1:5000/api/get_metrics?id=${frameNumber}`);
+      const metrics = await fetch(`http://127.0.0.1:5500/api/get_metrics?id=${frameNumber}`);
       const data = await metrics.json();
 
       // Get AI feedback
@@ -204,9 +204,6 @@ const PostureFeedback = ({ frameNumber }) => {
 ```
 
 ## Troubleshooting
-
-### "Letta library not installed"
-Run: `pip install letta`
 
 ### "LETTA_API_KEY not found"
 Set the environment variable as shown above

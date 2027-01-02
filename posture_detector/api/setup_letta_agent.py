@@ -14,30 +14,6 @@ import os
 import json
 from pathlib import Path
 from dotenv import load_dotenv
-import ssl
-
-# Disable SSL verification globally (for corporate proxy/firewall)
-ssl._create_default_https_context = ssl._create_unverified_context
-
-# Patch httpx to disable SSL verification (Letta uses httpx)
-try:
-    import httpx
-    # Create custom client that ignores SSL
-    _original_client_init = httpx.Client.__init__
-    def _patched_client_init(self, *args, **kwargs):
-        kwargs['verify'] = False
-        return _original_client_init(self, *args, **kwargs)
-    httpx.Client.__init__ = _patched_client_init
-    print("✓ Patched httpx to disable SSL verification")
-except ImportError:
-    pass
-
-# Also disable for requests library
-try:
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-except ImportError:
-    pass
 
 # Load environment variables from .env.local or .env file if it exists
 # Check .env.local first (in parent directory), then .env in current directory
