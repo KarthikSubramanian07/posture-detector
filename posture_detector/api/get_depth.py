@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 # Set environment variables BEFORE any imports
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
@@ -33,25 +34,36 @@ print(torch.__version__)
 print(torch.backends.mps.is_available())
 print(torch.backends.mps.is_built())
 
+SESSIONS_DIR = Path(__file__).resolve().parent.parent / "storage" / "sessions"
+
 # Global model cache to prevent reloading and meta tensor issues
+_depth_pipe = None
 _face_parsing_model = None
 _face_parsing_processor = None
 
-def get_depth(id):
-    if (torch.cuda.is_available()):
-        device = "cuda"
-    elif (torch.backends.mps.is_available()):
-        device = "mps"
-    else:
-        device = "cpu"
-    pipe = pipeline(task="depth-estimation", model="depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf", use_fast=True, device = device)
-    image = Image.open(get_most_recent_file(f'{get_most_recent_dir("../storage/sessions/")}/frames'))
-    depth = pipe(image)["depth"]
-    image.convert("L")
-    depth.save(f"../face/{id}_depth.png")
-    return "completed"
+def load_latest_frame():
+    session_dir = get_most_recent_dir(SESSIONS_DIR)
+    frame = get_most_recent_file(os.path.join(session_dir, "frames")) if session_dir else None
+    if frame is None:
+        raise FileNotFoundError(f"No webcam frame found in {SESSIONS_DIR}")
+    return Image.open(frame)
 
-def get_feature(id, feature):
+def get_depth(image):
+    """Return the depth of each pixel, 0 to 255, as an H x W array."""
+    global _depth_pipe
+
+    if _depth_pipe is None:
+        if (torch.cuda.is_available()):
+            device = "cuda"
+        elif (torch.backends.mps.is_available()):
+            device = "mps"
+        else:
+            device = "cpu"
+        _depth_pipe = pipeline(task="depth-estimation", model="depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf", use_fast=True, device = device)
+    return np.array(_depth_pipe(image)["depth"])
+
+def get_features(image, features):
+    """Return one H x W boolean mask per requested face-parsing label."""
     global _face_parsing_model, _face_parsing_processor
 
     device = torch.device("cpu")  # Force CPU to avoid device issues
@@ -79,12 +91,10 @@ def get_feature(id, feature):
     model = _face_parsing_model
     image_processor = _face_parsing_processor
 
-    # expects a PIL.Image or torch.Tensor
-    image = Image.open(get_most_recent_file(f'{get_most_recent_dir("../storage/sessions/")}/frames'))
-
     # run inference on image
-    inputs = image_processor(images=image, return_tensors="pt", use_fast=True).to(device)
-    outputs = model(**inputs)
+    inputs = image_processor(images=image, return_tensors="pt").to(device)
+    with torch.no_grad():
+        outputs = model(**inputs)
     logits = outputs.logits 
 
     # resize output to match input image dimensions
@@ -98,18 +108,10 @@ def get_feature(id, feature):
 
     # Debug: Check what labels we're getting
     unique_labels = torch.unique(labels)
-    print(f"Feature {feature}: Unique labels found in image: {unique_labels.tolist()}")
+    print(f"Unique labels found in image: {unique_labels.tolist()}")
 
-    # move to CPU to visualize in matplotlib
-    print(feature)
-    labels_viz = (labels.cpu().numpy() == int(feature)).astype(np.uint8)*255
-
-    # Debug: Check if we found the feature
-    feature_pixels = np.sum(labels_viz > 0)
-    print(f"Feature {feature}: Found {feature_pixels} pixels")
-    img = Image.fromarray(labels_viz, 'L')
-    img.save(f"../face/{id}_{feature}_feature.png", "PNG")
-    return "finished"
+    labels = labels.cpu().numpy()
+    return [labels == feature for feature in features]
 
 def get_most_recent_file(directory_path):
 
