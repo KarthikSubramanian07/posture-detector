@@ -94,9 +94,9 @@ confidence = max(0.5, min(0.99, confidence))  # Clamped 0.5-0.99
 curl -X POST http://localhost:5001/api/ai_feedback \
   -H "Content-Type: application/json" \
   -d '{
-    "torsion_angle": 25.0,
-    "depth_diff": 0.18,
-    "face_angle": -12.3,
+    "posture": 0,
+    "chest_roll": 12.0,
+    "eye_strain": 6.2,
     "confidence": 0.92
   }'
 ```
