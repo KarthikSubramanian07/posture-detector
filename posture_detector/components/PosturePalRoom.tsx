@@ -13,10 +13,10 @@ interface PosturePalRoomProps {
 }
 
 interface PostureMetrics {
-  posture?: number;
-  eye_strain?: number;
-  face_pitch?: number;
-  neck_strain?: number;
+  posture?: number | null; // null when no face is visible
+  eye_strain?: number | null;
+  face_pitch?: number | null;
+  neck_strain?: number | null;
   [key: string]: unknown;
 }
 
@@ -28,6 +28,9 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
   const lastNotificationTimeRef = useRef<number>(0);
   const lastVoiceAlertTimeRef = useRef<number>(0);
   const isPlayingAudioRef = useRef<boolean>(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const monitoringRef = useRef<AbortController | null>(null);
+  const frameInFlightRef = useRef<boolean>(false);
 
   const [isConnected, setIsConnected] = useState(false);
   const [frameCount, setFrameCount] = useState(0);
@@ -43,7 +46,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [lastMetrics, setLastMetrics] = useState<PostureMetrics | null>(null);
   const [alertAnnouncement, setAlertAnnouncement] = useState<string>('');
-  const [postureStatusLabel, setPostureStatusLabel] = useState<'unknown' | 'good' | 'needs-adjustment'>('unknown');
+  const [postureStatusLabel, setPostureStatusLabel] = useState<'unknown' | 'good' | 'needs-adjustment' | 'not-visible'>('unknown');
 
   const CAPTURE_INTERVAL_MS = AppConfig.recording.captureIntervalSeconds * 1000;
   const NOTIFICATION_COOLDOWN_MS = AppConfig.alerts.desktopNotification.cooldownSeconds * 1000;
@@ -84,6 +87,21 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
     }
   }, [tracks]);
 
+  // Pausing or leaving cancels the frame being analysed and silences its alert.
+  useEffect(() => {
+    if (isPaused) return;
+
+    const monitoring = new AbortController();
+    monitoringRef.current = monitoring;
+
+    return () => {
+      monitoring.abort();
+      audioRef.current?.pause();
+      audioRef.current = null;
+      isPlayingAudioRef.current = false;
+    };
+  }, [isPaused]);
+
   const captureFrame = () => {
     if (!videoRef.current || !canvasRef.current) return null;
 
@@ -101,7 +119,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
     return frameData;
   };
 
-  const speakText = async (text: string) => {
+  const speakText = async (text: string, signal: AbortSignal) => {
     const now = Date.now();
     const timeSinceLastAlert = now - lastVoiceAlertTimeRef.current;
 
@@ -120,11 +138,14 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
     try {
       console.log('🎤 Requesting voice alert for:', text.substring(0, 50) + '...');
       isPlayingAudioRef.current = true;
+      // Counted from the request, so a failing voice service is not called for every frame.
+      lastVoiceAlertTimeRef.current = now;
 
       const response = await fetch('/api/speak', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text })
+        body: JSON.stringify({ text }),
+        signal
       });
 
       if (!response.ok) {
@@ -134,6 +155,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       const audioBlob = await response.blob();
       const audioUrl = URL.createObjectURL(audioBlob);
       const audio = new Audio(audioUrl);
+      audioRef.current = audio;
 
       audio.onended = () => {
         URL.revokeObjectURL(audioUrl);
@@ -151,6 +173,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       await audio.play();
       console.log('🔊 Playing voice alert');
     } catch (error) {
+      if (signal.aborted) return;
       console.error('❌ Failed to speak text:', error);
       isPlayingAudioRef.current = false;
     }
@@ -214,7 +237,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
     }
   };
 
-  const getAIFeedback = async (metrics: PostureMetrics): Promise<string> => {
+  const getAIFeedback = async (metrics: PostureMetrics, signal: AbortSignal): Promise<string> => {
     try {
       console.log('🤖 Requesting AI feedback for metrics:', metrics);
       setFeedbackLoading(true);
@@ -224,6 +247,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(metrics),
+        signal,
       });
 
       console.log('📡 AI feedback response status:', response.status);
@@ -241,6 +265,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       }
       return 'Please adjust your posture';
     } catch (error) {
+      if (signal.aborted) return '';
       console.error('❌ Failed to get AI feedback:', error);
       // Fallback to generic message
       const fallbackMessage = 'Please adjust your posture';
@@ -252,7 +277,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
     }
   };
 
-  const uploadFrame = async (frameData: string, frameNumber: number) => {
+  const uploadFrame = async (frameData: string, frameNumber: number, signal: AbortSignal) => {
     try {
       const response = await fetch('/api/upload-frame', {
         method: 'POST',
@@ -265,6 +290,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
           frameNumber,
           timestamp: new Date().toISOString(),
         }),
+        signal,
       });
 
       if (!response.ok) {
@@ -272,8 +298,11 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       }
 
       const result = await response.json();
-      const metrics = await fetch('http://localhost:5500/api/get_metrics?id=' + frameNumber);
-      const metricsData = await metrics.json();
+      const metrics = await fetch('http://localhost:5500/api/get_metrics?id=' + frameNumber, { signal });
+      if (!metrics.ok) {
+        throw new Error(`Metrics request failed: ${metrics.status}`);
+      }
+      const metricsData: PostureMetrics = await metrics.json();
       console.log('📊 Metrics received:', metricsData);
 
       // Store metrics for display
@@ -282,17 +311,22 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
 
       // Log posture (don't let CORS errors crash the whole function)
       // Ryan - calling dummy function 4
-      try {
-        await fetch('http://localhost:3500/api/app.py?' + "neck-strain=" + metricsData.neck_strain + "&eye-strain=" + metricsData.eye_strain + "&posture=" + metricsData.posture);
-      } catch (logError) {
-        console.warn('⚠️ Posture logging failed (non-critical):', logError);
+      // The log has no way to say "not visible", so incomplete readings are left out.
+      if (metricsData.posture != null && metricsData.neck_strain != null) {
+        try {
+          await fetch('http://localhost:3500/api/app.py?' + "neck-strain=" + metricsData.neck_strain + "&eye-strain=" + metricsData.eye_strain + "&posture=" + metricsData.posture, { signal });
+        } catch (logError) {
+          console.warn('⚠️ Posture logging failed (non-critical):', logError);
+        }
       }
+      if (signal.aborted) return;
 
       // Only get AI feedback for bad posture (posture === 0)
       // Don't show positive feedback - only alert when there's a problem
       if (metricsData.posture === 0) {
         console.log('⚠️ Bad posture detected! Requesting AI feedback...');
-        const feedback = await getAIFeedback(metricsData);
+        const feedback = await getAIFeedback(metricsData, signal);
+        if (signal.aborted) return;
         const message = feedback || 'Please adjust your posture';
 
         setPostureStatusLabel('needs-adjustment');
@@ -303,7 +337,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
         showDesktopNotification(message);
 
         // Speak the AI feedback as voice alert
-        speakText(message);
+        speakText(message, signal);
 
         // Dispatch custom event for notification system
         const event = new CustomEvent('posture-update', {
@@ -314,6 +348,10 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
           }
         });
         window.dispatchEvent(event);
+      } else if (metricsData.posture == null) {
+        setAiFeedback('');
+        setPostureStatusLabel('not-visible');
+        setAlertAnnouncement('Your face is not visible, so posture cannot be checked.');
       } else {
         // Good posture - clear feedback, no positive messages
         setAiFeedback('');
@@ -335,6 +373,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       setUploadedCount(prev => prev + 1);
       
     } catch (error) {
+      if (signal.aborted) return;
       console.error(`❌ Failed to upload frame ${frameNumber}:`, error);
       setFailedCount(prev => prev + 1);
     }
@@ -342,12 +381,17 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
 
   useEffect(() => {
     if (isCapturing && isConnected && !isPaused) {
-      frameIntervalRef.current = setInterval(() => {
+      frameIntervalRef.current = setInterval(async () => {
+        const signal = monitoringRef.current?.signal;
+        if (!signal || frameInFlightRef.current) return;
+
         const frame = captureFrame();
         if (frame) {
           const currentFrameNumber = frameCount + 1;
           setFrameCount(currentFrameNumber);
-          uploadFrame(frame, currentFrameNumber);
+          frameInFlightRef.current = true;
+          await uploadFrame(frame, currentFrameNumber, signal);
+          frameInFlightRef.current = false;
         }
       }, CAPTURE_INTERVAL_MS);
 
@@ -394,7 +438,9 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
       ? 'Needs adjustment'
       : postureStatusLabel === 'good'
         ? 'Good'
-        : 'Waiting for first reading';
+        : postureStatusLabel === 'not-visible'
+          ? 'Face not visible'
+          : 'Waiting for first reading';
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -526,7 +572,7 @@ export default function PosturePalRoom({ onStopRecording }: PosturePalRoomProps)
                           </div>
                           <div>
                             <p className="opacity-90">Neck Strain</p>
-                            <p className="font-mono font-bold">{lastMetrics.neck_strain?.toFixed(2)}</p>
+                            <p className="font-mono font-bold">{lastMetrics.neck_strain?.toFixed(2) ?? 'Not visible'}</p>
                           </div>
                         </div>
                       )}
